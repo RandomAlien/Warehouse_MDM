@@ -6,6 +6,8 @@ Commands (see requirements §4):
     whmdm unmerge   Reverse a bad merge and record a never_match exception.
 """
 
+from pathlib import Path
+
 import click
 
 from whmdm import __version__
@@ -20,9 +22,24 @@ def main() -> None:
 @main.command()
 @click.option("--config", "config_path", default="configs/example_customer.yml",
               help="Where to write the scaffolded config.")
-def init(config_path: str) -> None:
-    """Scaffold a config file and load the demo dataset."""
-    raise NotImplementedError("Phase 1: scaffold config + load demo dataset")
+@click.option("--force", is_flag=True, help="Overwrite files that already exist.")
+def init(config_path: str, force: bool) -> None:
+    """Scaffold a starter config and the demo dataset."""
+    from whmdm.scaffold import scaffold_project
+
+    try:
+        created = scaffold_project(Path(config_path), force=force)
+    except FileExistsError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if created:
+        click.echo("Scaffolded:")
+        for path in created:
+            click.echo(f"  {path}")
+    else:
+        click.echo("Nothing to do — all files already exist (use --force to overwrite).")
+
+    click.echo(f"\nNext: whmdm run --config {config_path}")
 
 
 @main.command()
