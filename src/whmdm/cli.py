@@ -1,0 +1,46 @@
+"""whmdm command-line interface.
+
+Commands (see requirements §4):
+    whmdm init      Scaffold a config file + load the demo dataset.
+    whmdm run       Run the full pipeline: standardize -> block -> match -> survive -> publish.
+    whmdm unmerge   Reverse a bad merge and record a never_match exception.
+"""
+
+import click
+
+from whmdm import __version__
+
+
+@click.group()
+@click.version_option(__version__, prog_name="whmdm")
+def main() -> None:
+    """Warehouse-native Master Data Management."""
+
+
+@main.command()
+@click.option("--config", "config_path", default="configs/example_customer.yml",
+              help="Where to write the scaffolded config.")
+def init(config_path: str) -> None:
+    """Scaffold a config file and load the demo dataset."""
+    raise NotImplementedError("Phase 1: scaffold config + load demo dataset")
+
+
+@main.command()
+@click.option("--config", "config_path", required=True, help="Path to the pipeline YAML config.")
+def run(config_path: str) -> None:
+    """Run the full MDM pipeline."""
+    raise NotImplementedError("Phase 3-4: run standardize -> match -> survive -> publish")
+
+
+@main.command()
+@click.option("--config", "config_path", required=True, help="Path to the pipeline YAML config.")
+@click.option("--record-a", required=True, help="Source record id (system:id).")
+@click.option("--record-b", required=True, help="Source record id (system:id).")
+@click.option("--reason", default="manual unmerge", help="Audit reason for the unmerge.")
+def unmerge(config_path: str, record_a: str, record_b: str, reason: str) -> None:
+    """Mark a mapping inactive and write a never_match exception."""
+    raise NotImplementedError("Phase 5: deactivate mapping + write exception, then rerun")
+
+
+if __name__ == "__main__":
+    main()

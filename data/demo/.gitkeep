@@ -1,0 +1,2 @@
+# Demo datasets land here (e.g. Febrl / restaurant benchmark, or generated messy CSVs).
+# `whmdm init` populates this directory. Large data files are git-ignored.
