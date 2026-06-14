@@ -23,13 +23,48 @@ the matching engine.
 5. **History & audit** — SCD2 snapshots of golden records and the mapping.
 6. **One config, whole pipeline** — `standardize → block → match → survive → publish`.
 
-## Quickstart (DuckDB, no warehouse account needed)
+## Quickstart
+
+`whmdm` is warehouse-native and dbt-style: it reads the RAW source tables that
+already live in your warehouse. The whole MDM data model lives in **one YAML config**
+— inspired by Reltio's L3 tenant configuration (entity types, attributes, match
+rules, survivorship), expressed in YAML instead of JSON. No data is copied out.
 
 ```bash
 pip install -e ".[dev]"
-whmdm init                       # scaffold a config + demo data
-whmdm run --config configs/example_customer.yml
-whmdm unmerge --config configs/example_customer.yml --record-a <id> --record-b <id>
+whmdm init                       # scaffold a single project config: whmdm.yml
+# edit whmdm.yml: define entities, point each source at its warehouse table
+whmdm run --config whmdm.yml
+whmdm unmerge --config whmdm.yml --record-a <id> --record-b <id>
+```
+
+The config defines a list of **entity types** — add or rename them freely
+(`Person`, `Customer`, …). The shipped template models life-sciences master data —
+**HCP** (Health Care Professional) and **HCO** (Health Care Organization) — with
+**IQVIA OneKey** and **Veeva Network** source mappings as worked examples.
+
+### Config shape (abridged)
+```yaml
+sources:
+  - { name: onekey }
+  - { name: veeva }
+
+entities:
+  - name: HCP
+    attributes:
+      - { name: NPI, type: String, identifier: true }
+      - name: Address
+        type: Nested
+        attributes: [ { name: City }, { name: State }, { name: PostalCode } ]
+    source_mappings:
+      - source: onekey
+        from: RAW.ONEKEY.HCP
+        record_id: individual_eid
+        map: { NPI: npi_number, Address.City: city }
+    match:
+      - { name: exact_npi, scope: automatic, comparators: [ { attribute: NPI, method: exact } ] }
+    survivorship:
+      - { attribute: NPI, rule: source_priority, priority: [onekey, veeva] }
 ```
 
 ## Pipeline
@@ -54,7 +89,7 @@ Golden records are **always derivable** from `sources + map + exceptions`.
 
 ## Non-goals for v1
 - No AI/LLM config layer · No steward review UI · No real-time sync back to sources
-- Single entity type (customer/person) · No multi-warehouse federation
+- Healthcare entities first (HCP, HCO) · No multi-warehouse federation
 
 See [docs/architecture.md](docs/architecture.md) and
 [docs/comparison-splink-zingg.md](docs/comparison-splink-zingg.md).

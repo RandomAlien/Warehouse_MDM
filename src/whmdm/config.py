@@ -1,7 +1,10 @@
-"""Pipeline configuration: the single YAML file that drives the whole pipeline.
+"""Project configuration: the single YAML file that defines the whole MDM model.
 
-One config defines sources, standardization rules, blocking, matching, survivorship,
-and output. See configs/example_customer.yml for the canonical shape.
+Reltio-L3-inspired but in YAML. One file declares the source systems and a list of
+entity types; each entity declares its attribute model, how raw source tables map
+into those attributes, its match rules, and its survivorship rules.
+
+See src/whmdm/templates/config.yml for the canonical shape (HCP + HCO examples).
 """
 
 from __future__ import annotations
@@ -14,34 +17,65 @@ import yaml
 
 
 @dataclass
-class SourceConfig:
-    name: str           # source_system
-    location: str       # path / table reference
-    record_id: str      # column holding the source record id
+class AttributeConfig:
+    """One attribute in an entity's model. Nested attributes recurse via `attributes`."""
+    name: str
+    type: str = "String"                  # String | Integer | Date | Boolean | Nested
+    identifier: bool = False              # strong, high-trust match key (NPI, DEA, ...)
+    max: str = "one"                      # "one" | "many" (repeating / nested group)
+    attributes: list["AttributeConfig"] = field(default_factory=list)  # for type: Nested
 
 
 @dataclass
-class MatchConfig:
-    deterministic_rules: list[dict[str, Any]] = field(default_factory=list)
-    blocking_rules: list[str] = field(default_factory=list)
-    splink: dict[str, Any] = field(default_factory=dict)
+class SourceMapping:
+    """Maps one raw source table into an entity's attributes."""
+    source: str                           # references a declared source system
+    table: str                            # fully-qualified raw table (database.schema.table)
+    record_id: str                        # column holding the source record id
+    updated_at: str | None = None         # column driving "most_recent" survivorship
+    map: dict[str, str] = field(default_factory=dict)  # attribute(.path) -> source column
 
 
 @dataclass
-class PipelineConfig:
-    entity: str                              # e.g. "customer"
-    backend: str                             # "duckdb" | "snowflake"
-    sources: list[SourceConfig] = field(default_factory=list)
-    standardize: dict[str, Any] = field(default_factory=dict)
-    match: MatchConfig = field(default_factory=MatchConfig)
-    survivorship: list[dict[str, Any]] = field(default_factory=list)
+class MatchRule:
+    """A Reltio-style match rule. ANDs its comparators; scope governs auto vs review."""
+    name: str
+    scope: str                            # "automatic" (auto-merge) | "suspect" (review)
+    comparators: list[dict[str, Any]] = field(default_factory=list)  # {attribute, method}
+
+
+@dataclass
+class EntityConfig:
+    name: str
+    label: str | None = None
+    description: str | None = None
+    attributes: list[AttributeConfig] = field(default_factory=list)
+    source_mappings: list[SourceMapping] = field(default_factory=list)
+    match: list[MatchRule] = field(default_factory=list)
+    survivorship: list[dict[str, Any]] = field(default_factory=list)  # {attribute, rule, ...}
+
+
+@dataclass
+class SourceSystem:
+    name: str
+    label: str | None = None
+
+
+@dataclass
+class ProjectConfig:
+    """The whole project: connection + source systems + entity model."""
+    name: str
+    backend: str                          # "duckdb" | "snowflake"
+    version: int = 1
     connection: dict[str, Any] = field(default_factory=dict)
+    sources: list[SourceSystem] = field(default_factory=list)
+    entities: list[EntityConfig] = field(default_factory=list)
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> "PipelineConfig":
-        """Load and validate a pipeline config from a YAML file."""
-        raise NotImplementedError("Phase 1: parse + validate YAML into PipelineConfig")
+    def from_yaml(cls, path: str | Path) -> "ProjectConfig":
+        """Load and validate a project config from a YAML file."""
+        raise NotImplementedError("Phase 1: parse + validate YAML into ProjectConfig")
 
 
-def load_config(path: str | Path) -> PipelineConfig:
-    return PipelineConfig.from_yaml(path)
+def load_config(path: str | Path) -> ProjectConfig:
+    return ProjectConfig.from_yaml(path)

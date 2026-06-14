@@ -1,6 +1,0 @@
-id,full_name,email,phone,address,updated_at
-1,John Smith,JOHN.SMITH@example.com,(555) 123-4567,123 Main St,2026-01-15
-2,Jane Doe,jane@example.com,555.987.6543,45 Oak Avenue,2026-02-20
-3,Bob Jones,bob.jones@example.com,5551112222,9 Pine Rd,2026-03-01
-4,J. Smith,john.smith@example.com,555-123-4567,123 Main Street,2026-04-10
-5,Alice Brown,,555-222-3344,12 Birch Ln,2026-04-22

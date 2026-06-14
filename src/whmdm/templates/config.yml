@@ -1,0 +1,231 @@
+# whmdm project configuration — ONE YAML defines the whole MDM data model.
+#
+# Inspired by Reltio's L3 tenant configuration (entity types, attributes, match
+# rules, survivorship) but written in YAML instead of JSON, and resolved into SQL
+# that runs inside your warehouse.
+#
+# Add or rename entities freely. HCP and HCO below are worked life-sciences
+# examples; Person, Customer, Product, etc. follow the exact same shape.
+
+version: 1
+name: life-sciences-mdm
+
+backend: snowflake                  # snowflake | duckdb
+
+# Warehouse connection. Use environment variables for secrets — do not hardcode.
+connection:
+  account:   "${SNOWFLAKE_ACCOUNT}"
+  user:      "${SNOWFLAKE_USER}"
+  role:      "${SNOWFLAKE_ROLE}"
+  warehouse: "${SNOWFLAKE_WAREHOUSE}"
+  database:  "${SNOWFLAKE_DATABASE}"   # database whmdm WRITES its output into
+  schema:    MDM                       # output schema for golden_/map_/exceptions_/hist_
+
+# Source systems that feed the hub. Declared once here, referenced by entities.
+sources:
+  - { name: onekey, label: IQVIA OneKey }
+  - { name: veeva,  label: Veeva Network }
+
+# ===========================================================================
+# DATA MODEL — entity types. Each entity declares its attributes, how raw source
+# tables map into them, its match rules, and its survivorship. This is the
+# L3-style heart of the config.
+# ===========================================================================
+entities:
+
+  # --------------------------------------------------------------- HCP ------
+  - name: HCP
+    label: Healthcare Professional
+    description: Individual practitioners engaged in healthcare services.
+
+    # Attribute model. type: String | Integer | Date | Boolean | Nested.
+    #   identifier: true  -> strong, high-trust match key.
+    #   max: many         -> repeating / nested group (addresses, specialties...).
+    attributes:
+      - { name: Prefix,       type: String }
+      - { name: FirstName,    type: String }
+      - { name: MiddleName,   type: String }
+      - { name: LastName,     type: String }
+      - { name: Suffix,       type: String }              # MD, DO, RN, ...
+      - { name: Gender,       type: String }
+      - { name: Status,       type: String }              # Active / Inactive
+
+      - { name: NPI,          type: String, identifier: true }   # National Provider Id
+      - { name: StateLicense, type: String, identifier: true }
+      - { name: DEA,          type: String, identifier: true }
+      - { name: MENumber,     type: String, identifier: true }   # AMA ME number
+
+      - name: Specialty
+        type: Nested
+        max: many
+        attributes:
+          - { name: Code,      type: String }
+          - { name: Rank,      type: Integer }
+          - { name: IsPrimary, type: Boolean }
+
+      - name: Address
+        type: Nested
+        max: many
+        attributes:
+          - { name: AddressType,  type: String }          # Office / Mailing
+          - { name: AddressLine1, type: String }
+          - { name: AddressLine2, type: String }
+          - { name: City,         type: String }
+          - { name: State,        type: String }
+          - { name: PostalCode,   type: String }
+          - { name: Country,      type: String }
+
+      - name: Email
+        type: Nested
+        max: many
+        attributes:
+          - { name: Type,    type: String }
+          - { name: Address, type: String }
+
+      - name: Phone
+        type: Nested
+        max: many
+        attributes:
+          - { name: Type,   type: String }
+          - { name: Number, type: String }
+
+    # Map each raw source table into the attributes above. Dotted paths address
+    # nested attributes (Address.City). `updated_at` drives "most_recent".
+    source_mappings:
+      - source: onekey
+        from: RAW.ONEKEY.HCP
+        record_id: individual_eid
+        updated_at: last_updated_date
+        map:
+          FirstName:            first_name
+          LastName:             last_name
+          Gender:               gender
+          NPI:                  npi_number
+          DEA:                  dea_number
+          Specialty.Code:       primary_specialty
+          Address.AddressLine1: address_line_1
+          Address.City:         city
+          Address.State:        state
+          Address.PostalCode:   postal_code
+          Email.Address:        email_address
+          Phone.Number:         phone
+
+      - source: veeva
+        from: RAW.VEEVA_NETWORK.HCP
+        record_id: vid
+        updated_at: modified_date__v
+        map:
+          FirstName:            first_name__v
+          LastName:             last_name__v
+          Gender:               gender__v
+          NPI:                  npi__v
+          Specialty.Code:       primary_specialty__v
+          Address.AddressLine1: address_line_1__v
+          Address.City:         locality__v
+          Address.State:        administrative_area__v
+          Address.PostalCode:   postal_code__v
+          Email.Address:        email_1__v
+          Phone.Number:         phone_1__v
+
+    # Match rules — Reltio-style. scope: automatic (auto-merge) | suspect (review).
+    # A rule ANDs its comparators. method: exact | fuzzy.
+    match:
+      - name: exact_npi
+        scope: automatic
+        comparators:
+          - { attribute: NPI, method: exact }
+      - name: name_and_state
+        scope: suspect
+        comparators:
+          - { attribute: LastName,      method: fuzzy }
+          - { attribute: FirstName,     method: fuzzy }
+          - { attribute: Address.State, method: exact }
+
+    # Survivorship — operational value (OV) rule per attribute.
+    # rule: source_priority | most_recent | most_complete | most_frequent.
+    survivorship:
+      - { attribute: NPI,       rule: source_priority, priority: [onekey, veeva] }
+      - { attribute: FirstName, rule: most_recent }
+      - { attribute: LastName,  rule: most_complete }
+      - { attribute: Specialty, rule: source_priority, priority: [onekey, veeva] }
+      - { attribute: Address,   rule: most_recent }
+
+  # --------------------------------------------------------------- HCO ------
+  - name: HCO
+    label: Healthcare Organization
+    description: Hospitals, clinics, pharmacies and other healthcare facilities.
+
+    attributes:
+      - { name: Name,         type: String }
+      - { name: AltName,      type: String }
+      - { name: HCOType,      type: String }               # Hospital / Pharmacy / Clinic
+      - { name: ClassOfTrade, type: String }
+      - { name: Status,       type: String }
+
+      - { name: HIN,   type: String, identifier: true }
+      - { name: DEA,   type: String, identifier: true }
+      - { name: NPI,   type: String, identifier: true }
+      - { name: TaxID, type: String, identifier: true }
+      - { name: GLN,   type: String, identifier: true }
+
+      - name: Address
+        type: Nested
+        max: many
+        attributes:
+          - { name: AddressLine1, type: String }
+          - { name: City,         type: String }
+          - { name: State,        type: String }
+          - { name: PostalCode,   type: String }
+          - { name: Country,      type: String }
+
+    source_mappings:
+      - source: onekey
+        from: RAW.ONEKEY.HCO
+        record_id: workplace_eid
+        updated_at: last_updated_date
+        map:
+          Name:                 workplace_name
+          HCOType:              workplace_type
+          NPI:                  organization_npi
+          DEA:                  dea_number
+          HIN:                  hin_number
+          Address.AddressLine1: address_line_1
+          Address.City:         city
+          Address.State:        state
+          Address.PostalCode:   postal_code
+
+      - source: veeva
+        from: RAW.VEEVA_NETWORK.HCO
+        record_id: vid
+        updated_at: modified_date__v
+        map:
+          Name:                 corporate_name__v
+          HCOType:              hco_type__v
+          NPI:                  npi__v
+          DEA:                  dea__v
+          HIN:                  hin__v
+          Address.AddressLine1: address_line_1__v
+          Address.City:         locality__v
+          Address.State:        administrative_area__v
+          Address.PostalCode:   postal_code__v
+
+    match:
+      - name: exact_org_npi
+        scope: automatic
+        comparators:
+          - { attribute: NPI, method: exact }
+      - name: exact_dea
+        scope: automatic
+        comparators:
+          - { attribute: DEA, method: exact }
+      - name: name_and_zip
+        scope: suspect
+        comparators:
+          - { attribute: Name,               method: fuzzy }
+          - { attribute: Address.PostalCode, method: exact }
+
+    survivorship:
+      - { attribute: NPI,     rule: source_priority, priority: [onekey, veeva] }
+      - { attribute: Name,    rule: most_complete }
+      - { attribute: HCOType, rule: source_priority, priority: [onekey, veeva] }
+      - { attribute: Address, rule: most_recent }

@@ -20,11 +20,11 @@ def main() -> None:
 
 
 @main.command()
-@click.option("--config", "config_path", default="configs/example_customer.yml",
-              help="Where to write the scaffolded config.")
-@click.option("--force", is_flag=True, help="Overwrite files that already exist.")
+@click.option("--config", "config_path", default="whmdm.yml",
+              help="Where to write the scaffolded project config.")
+@click.option("--force", is_flag=True, help="Overwrite the config if it already exists.")
 def init(config_path: str, force: bool) -> None:
-    """Scaffold a starter config and the demo dataset."""
+    """Scaffold a starter project config (the whole MDM data model in one YAML)."""
     from whmdm.scaffold import scaffold_project
 
     try:
@@ -32,14 +32,15 @@ def init(config_path: str, force: bool) -> None:
     except FileExistsError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    if created:
-        click.echo("Scaffolded:")
-        for path in created:
-            click.echo(f"  {path}")
-    else:
-        click.echo("Nothing to do — all files already exist (use --force to overwrite).")
+    click.echo("Scaffolded:")
+    for path in created:
+        click.echo(f"  {path}")
 
-    click.echo(f"\nNext: whmdm run --config {config_path}")
+    click.echo(
+        f"\nNext: edit {config_path} - define your entities and point each source at"
+        f"\n      its warehouse table - then run:"
+        f"\n  whmdm run --config {config_path}"
+    )
 
 
 @main.command()

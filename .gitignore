@@ -16,12 +16,9 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# Local warehouse / data artifacts
+# Local warehouse artifacts
 *.duckdb
 *.duckdb.wal
-data/demo/*.csv
-data/demo/*.parquet
-!data/demo/.gitkeep
 
 # Secrets / local config
 .env
